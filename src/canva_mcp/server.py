@@ -16,7 +16,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from canva_mcp.client import CanvaClient
 from canva_mcp.config import Settings, get_settings
 from canva_mcp.middleware import CredentialMiddleware, get_access_token
-from canva_mcp.tools import assets, designs, exports, folders, users
+from canva_mcp.tools import assets, designs, exports, folders, lookups, users
 
 INSTRUCTIONS = (
     "Canva connector: browse, create, and export the caller's Canva designs, "
@@ -69,7 +69,7 @@ def create_mcp_server(
     )
 
     client_factory = build_client_factory(settings, transport=transport)
-    for module in (users, designs, exports, assets, folders):
+    for module in (users, designs, exports, assets, folders, lookups):
         module.register(mcp, client_factory)
 
     return mcp

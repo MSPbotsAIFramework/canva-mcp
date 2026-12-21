@@ -10,6 +10,7 @@ from canva_mcp import client as client_module
 from tests.conftest import call_tool, make_client, rpc, rpc_result, tool_json
 
 EXPECTED_TOOL_NAMES = {
+    "canva_get_folder",
     "canva_get_user_profile",
     "canva_list_designs",
     "canva_get_design",
@@ -22,7 +23,7 @@ EXPECTED_TOOL_NAMES = {
 }
 
 
-def test_tools_list_matches_the_nine_tool_contract():
+def test_tools_list_matches_the_tool_contract():
     # Transport is never used by tools/list -- no Canva call happens.
     client = make_client(lambda request: httpx.Response(500))
     with client:
