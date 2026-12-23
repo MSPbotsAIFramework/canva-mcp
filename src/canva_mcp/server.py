@@ -73,12 +73,14 @@ def create_mcp_server(
         module.register(mcp, client_factory)
 
     from canva_mcp.client import GeneratedClient
-    from canva_mcp.generated_tools import generated
+    from canva_mcp.generated_tools import generated, generated_page
 
     def generated_factory():
         return GeneratedClient(client_factory) if get_access_token() else None
 
-    generated.register(mcp, generated_factory, check_grant=check_grant)
+    generated.register(
+        mcp, generated_factory, check_grant=check_grant, guard=generated_page.guard, shape=generated_page.shape
+    )
 
     return mcp
 

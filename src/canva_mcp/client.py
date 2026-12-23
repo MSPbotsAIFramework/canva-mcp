@@ -53,10 +53,11 @@ class CanvaClient:
     def _time_left(self) -> float:
         return self._deadline - time.monotonic()
 
-    async def request(self, method: str, path: str, *, retry_unsafe: bool = True, **kwargs) -> dict:
+    async def request(self, method: str, path: str, *, retry_unsafe: bool = True, write: bool = False, **kwargs) -> dict:
         """Issue one logical Canva call with bounded retry+backoff on 429/5xx.
         Raises CanvaAPIError for any non-2xx response or transport failure.
-        retry_unsafe=False (spec-generated tools): a non-GET call is retried only on 429."""
+        retry_unsafe=False (spec-generated tools): a non-GET call is retried only on 429.
+        write=True (spec-generated writes): sent exactly once; the error says whether Canva ran it (outcome)."""
         attempt = 0
         last_exc: CanvaAPIError | None = None
         headers = {**(kwargs.pop("headers_extra", None) or {}), **self._headers()}
@@ -69,18 +70,29 @@ class CanvaClient:
                 resp = await self._client.request(method, path, headers=headers, **kwargs)
             except httpx.TimeoutException as e:
                 last_exc = CanvaAPIError(f"Timed out calling Canva: {e}", status_code=None)
+                if write:
+                    last_exc.outcome = "unknown"
+                    raise last_exc
                 if not retry_unsafe and method != "GET":
                     raise last_exc
             except httpx.TransportError as e:
                 last_exc = CanvaAPIError(f"Network error calling Canva: {e}", status_code=None)
+                if write:
+                    last_exc.outcome = "unknown"
+                    raise last_exc
                 if not retry_unsafe and method != "GET":
                     raise last_exc
             else:
+                if write:
+                    _check_write(resp)
                 if resp.status_code < 400:
                     if not resp.content:
                         return {}
                     return resp.json()
                 last_exc = CanvaAPIError(_summarize(resp), status_code=resp.status_code)
+                last_exc.detail = _detail(resp)
+                if write:
+                    raise last_exc  # a write is never sent twice, a 429 included
                 if resp.status_code != 429 and (resp.status_code < 500 or (not retry_unsafe and method != "GET")):
                     # 4xx other than 429 is not retryable (nor is a 5xx on a generated write).
                     raise last_exc
@@ -123,15 +135,44 @@ def _summarize(resp: httpx.Response) -> str:
     return f"Canva {resp.request.method} {resp.request.url.path} returned {resp.status_code}"
 
 
+def _detail(resp: httpx.Response) -> str | None:
+    """Canva's own reason for an error answer ({"code", "message"}), short and without markup."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    parts = [str(body[k]) for k in ("code", "message") if isinstance(body.get(k), (str, int))]
+    return (": ".join(parts))[:300] or None
+
+
+def _check_write(resp: httpx.Response) -> None:
+    """A write is sent once and redirects are not followed; an error that may follow a run, a redirect or an empty
+    answer leaves the result unclear, and 429 is the only answer that says nothing ran."""
+    st = resp.status_code
+    unclear = None
+    if 300 <= st < 400:
+        unclear = f"Canva answered with a redirect (HTTP {st})."
+    elif st < 300 and st != 204 and not resp.content.strip():
+        unclear = f"Canva answered with an empty response (HTTP {st})."
+    elif st >= 500 or st in (408, 425):
+        unclear = _summarize(resp)
+    if unclear:
+        exc = CanvaAPIError(unclear, status_code=st)
+        exc.outcome = "unknown"
+        raise exc
+
+
 class GeneratedClient:
     """Adapter for spec-generated tools: spec paths (/v1/...) onto the client's base URL (which already ends in /v1);
-    one CanvaClient (one connection pool) per call; writes are not retried except on 429."""
+    one CanvaClient (one connection pool) per call; writes are sent once."""
 
     def __init__(self, factory) -> None:
         self._factory = factory
 
     async def request(self, method: str, path: str, *, params=None, json_body=None, headers=None,
-                      form_body=None, **_unused) -> dict:
+                      form_body=None, read=None, **_unused) -> dict:
         if not path.startswith("/v1/"):
             raise CanvaAPIError("Invalid path", status_code=400)
         kw: dict = {}
@@ -144,5 +185,16 @@ class GeneratedClient:
         if headers:
             kw["headers_extra"] = headers
         client = self._factory()
+        write = not read if read is not None else method != "GET"
         async with client:
-            return await client.request(method, path[len("/v1"):], retry_unsafe=False, **kw)
+            try:
+                data = await client.request(method, path[len("/v1"):], retry_unsafe=False, write=write, **kw)
+            except CanvaAPIError as exc:
+                detail = getattr(exc, "detail", None)
+                if detail and exc.status_code is not None and 400 <= exc.status_code < 500:
+                    exc.message = f"{exc.message}: {detail}"
+                    exc.args = (exc.message,)
+                if write and exc.status_code == 429:
+                    exc.outcome = "refused"
+                raise
+            return None if write and not data else data

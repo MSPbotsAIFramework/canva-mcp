@@ -1453,3 +1453,130 @@ OPS = [{'name': 'canva_get_design_analytics',
   'params': [],
   'body': None,
   'oid': 'getUserProfile'}]
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Curation (hand-written; re-apply after regenerating the table above).
+# ---------------------------------------------------------------------------------------------------------
+import re as _re
+
+UNTESTED = True  # no live Canva account has called any of these yet
+
+# Keys never returned, at any depth (matched against the lower-cased key; "_", "-" and spaces are interchangeable,
+# and camelCase keys match because they are lower-cased). Cost centres and currency or tax rates are not withheld.
+_S = r"[\s_-]?"
+_B = r"(^|[\s_-])"
+_E = r"([\s_-]|$)"
+DROP_PATTERN = (
+    r"cost(?!" + _S + r"cent(er|re))|price|pricing|margin|revenue|budget|" + _B + r"spend|msrp|markup|discount"
+    r"|" + _B + r"(amount|fee|fees|mrr|arr)" + _E + r"|(hourly|bill|billing|labor|labour|unit|contract)" + _S + r"rates?" + _E +
+    r"|custom" + _S + r"(field|attribute|propert)"
+    r"|" + _B + r"(notes?|comments?|body|html)" + _E +
+    r"|" + _B + r"(url|uri)" + _E + r"|(url|uri)$|external" + _S + r"link|links?$|^links?[\s_-]|href|^(self|next|prev|previous|related)$"
+    r"|published" + _S + r"id|report" + _S + r"access"
+    r"|token|secret|passw|api" + _S + r"key|access" + _S + r"key|private" + _S + r"key|license" + _S + r"key"
+    r"|request" + _S + r"body|automation" + _S + r"params|uri" + _S + r"params|" + _B + r"(command|script|trace|logs?)" + _E +
+    r"|connection" + _S + r"string"
+    r"|email|phone|mobile|user" + _S + r"name|" + _B + r"login"
+)
+_DROP = _re.compile(DROP_PATTERN, _re.IGNORECASE)
+
+_PREVIEW = " Preview API: Canva may change it without notice."
+
+SUMMARIES = {
+    "canva_get_design_analytics": "Get summary view and engagement counts for a design." + _PREVIEW,
+    "canva_get_design_analytics_viewers": "List the people who viewed a design, optionally for one trackable link." + _PREVIEW,
+    "canva_get_design_analytics_views_over_time": "Get a design's view counts over time, in time buckets, for a date range." + _PREVIEW,
+    "canva_get_design_analytics_page_views": "Get view counts for the pages of a design. Read-only, although it is a POST." + _PREVIEW,
+    "canva_get_design_analytics_links": "List the trackable links of a design with their statistics." + _PREVIEW,
+    "canva_get_api_specification": "Get the OpenAPI specification of the Canva Connect API for a version, as a YAML document.",
+    "canva_get_app_jwks": "Get the public JSON Web Key Set of an app, used to verify the JWTs sent to app backends.",
+    "canva_delete_asset": "Delete an asset from the user's library. It moves to the trash, so it can be restored in Canva; designs that already use it keep it.",
+    "canva_get_asset_72968f": "Get the metadata of an asset (name, tags, type, dates) by asset ID.",
+    "canva_update_asset": "Update the name and tags of an asset. The tags sent replace all existing tags.",
+    "canva_get_asset_upload_job": "Get the status and result of an asset upload job started with a binary upload.",
+    "canva_create_url_asset_upload_job": "Start an asynchronous job that uploads an asset from a public URL into the user's library. Check it with canva_get_url_asset_upload_job.",
+    "canva_get_url_asset_upload_job": "Get the status and result of an asset upload job started from a URL. Poll until it is no longer in progress.",
+    "canva_create_design_autofill_job": "Start an asynchronous job that creates a new design by filling a brand template with data. Check it with canva_get_design_autofill_job.",
+    "canva_get_design_autofill_job": "Get the status and result of a design autofill job. Poll until it is no longer in progress.",
+    "canva_list_brand_templates": "List brand templates the user can access, with search, ownership and sort options. Needs a Canva plan with brand templates.",
+    "canva_publish_brand_template": "Publish a design as a brand template." + _PREVIEW,
+    "canva_get_brand_template": "Get the metadata of a brand template by ID. Needs a Canva plan with brand templates.",
+    "canva_get_brand_template_dataset": "Get the autofill data fields of a brand template and the type each accepts. Needs a Canva plan with brand templates.",
+    "canva_list_replies": "List the replies in a comment thread on a design." + _PREVIEW,
+    "canva_create_reply": "Add a reply to a comment thread on a design. Replies cannot be edited or deleted through this API." + _PREVIEW,
+    "canva_get_thread": "Get a comment thread on a design by ID." + _PREVIEW,
+    "canva_get_reply": "Get one reply of a comment thread on a design." + _PREVIEW,
+    "canva_create_thread": "Start a new comment thread on a design. Threads cannot be edited or deleted through this API." + _PREVIEW,
+    "canva_get_signing_public_keys": "Get the public keys Canva uses to sign webhook and connect requests." + _PREVIEW,
+    "canva_list_designs_ea6ea2": "List the designs in the user's projects, with search, ownership and sort options. Pages through a continuation value.",
+    "canva_create_design_e75ab7": "Create a new empty design from a preset type or custom width and height, optionally from an asset.",
+    "canva_get_design_6d6fb2": "Get the metadata of a design (title, owner, page count, dates) by design ID.",
+    "canva_get_design_pages": "List the pages of a design with their index, using offset and limit." + _PREVIEW,
+    "canva_get_design_export_formats": "List the file formats a design can be exported to.",
+    "canva_get_design_dataset": "Get the autofill data fields of a design and the type each accepts.",
+    "canva_create_print_partner_design": "Create a design for a print partner from a design ID, with print options." + _PREVIEW,
+    "canva_get_print_partner_design": "Get a print partner design with its pages, bleed and page-range options." + _PREVIEW,
+    "canva_create_design_generation_job_v2": "Start an asynchronous AI job that generates designs from a prompt. Check it with canva_get_design_generation_job_v2." + _PREVIEW,
+    "canva_get_design_generation_job_v2": "Get the status and result of a design generation job." + _PREVIEW,
+    "canva_get_design_import_job": "Get the status and result of a design import job started with a binary upload.",
+    "canva_create_url_import_job": "Start an asynchronous job that imports a file from a public URL as a new design. Check it with canva_get_url_import_job.",
+    "canva_get_url_import_job": "Get the status and result of a design import job started from a URL. Poll until it is no longer in progress.",
+    "canva_create_image_to_design_import_job": "Start an asynchronous job that turns an image into an editable design." + _PREVIEW,
+    "canva_get_image_to_design_import_job": "Get the status and result of an image-to-design import job." + _PREVIEW,
+    "canva_list_design_reviews": "List design reviews, filtered by status and sorted." + _PREVIEW,
+    "canva_update_design_review": "Approve or reject the review of a design, changing its review state." + _PREVIEW,
+    "canva_create_design_export_job": "Start an asynchronous job that exports a design to a file format. Check it with canva_get_design_export_job.",
+    "canva_create_print_partner_design_export_job": "Start an asynchronous export job for a print partner design." + _PREVIEW,
+    "canva_get_design_export_job": "Get the status of a design export job. The download links are withheld from the answer.",
+    "canva_delete_folder": "Delete a folder. Its content owned by the user moves to the trash and can be restored in Canva; content owned by others moves to their trash.",
+    "canva_get_folder_9d0a4b": "Get the name and details of a folder by ID.",
+    "canva_update_folder": "Rename a folder. The name is the only field that can be updated.",
+    "canva_list_folder_items_3ca427": "List the items (folders, designs, images) in a folder, with type, pin and sort filters.",
+    "canva_move_folder_item": "Move a design, folder or image into another folder.",
+    "canva_create_folder": "Create a folder in the top level of projects (root), the Uploads folder or another folder.",
+    "canva_create_image_generation_job": "Start an asynchronous AI job that generates images from a prompt." + _PREVIEW,
+    "canva_get_image_generation_job": "Get the status and result of an image generation job." + _PREVIEW,
+    "canva_create_image_transformation_job": "Start an asynchronous job that transforms an image with AI." + _PREVIEW,
+    "canva_get_image_transformation_job": "Get the status and result of an image transformation job." + _PREVIEW,
+    "canva_create_design_merge_job": "Start an asynchronous job that merges designs into a new design." + _PREVIEW,
+    "canva_get_design_merge_job": "Get the status and result of a design merge job." + _PREVIEW,
+    "canva_introspect_token": "Check whether an access token is valid and see its scopes and validity times. Needs the integration's client credentials.",
+    "canva_revoke_tokens": "Revoke an access or refresh token. Revoking a refresh token also revokes the access tokens made from it, which cannot be undone.",
+    "canva_get_oidc_jwks": "Get the public JSON Web Key Set for OpenID Connect, used to verify JWTs.",
+    "canva_user_info": "Get the OpenID Connect UserInfo claims of the authorized user.",
+    "canva_create_design_resize_job": "Start an asynchronous job that creates a resized copy of a design. Needs a Canva plan with premium features.",
+    "canva_get_design_resize_job": "Get the status and result of a design resize job. Needs a Canva plan with premium features.",
+    "canva_users_me": "Get the user ID and team ID of the account the access token belongs to.",
+    "canva_get_user_capabilities": "List the API capabilities of the account the access token belongs to.",
+    "canva_get_user_profile_5edbf4": "Get the profile (display name) of the account the access token belongs to.",
+}
+BODY_DESCS = {
+    "canva_create_design_autofill_job": "JSON object with fields: brand_template_id*, data* (map of field name to {type, text|asset_id|chart_data}), title (* = required)",
+    "canva_create_design_e75ab7": "JSON object with fields: design_type ({type: preset, name} or {type: custom, width, height}), asset_id, title",
+    "canva_create_design_merge_job": "JSON object describing the designs to merge and the merge data",
+}
+MAX_PAGE = 50
+
+
+def _curate() -> None:
+    for op in OPS:
+        if op["name"] in SUMMARIES:
+            op["summary"] = SUMMARIES[op["name"]]
+        if op["body"] and op["name"] in BODY_DESCS:
+            op["body"]["desc"] = BODY_DESCS[op["name"]]
+        if op["cls"] != "read":
+            continue
+        op["params"] = [p for p in op["params"] if not _DROP.search(p["wire"])]
+        for p in op["params"]:
+            if p.get("enum"):
+                p["enum"] = [v for v in p["enum"] if not (isinstance(v, str) and _DROP.search(v.lstrip("+-")))]
+    for op in OPS:
+        for p in op["params"]:
+            if p["wire"] == "limit":
+                p["desc"] = (p["desc"] or "Number of rows to return").rstrip(". ") + f". Maximum {MAX_PAGE}."
+            if p["wire"] == "continuation":
+                p["desc"] = "Continuation value from the previous answer, to read the next page."
+
+
+_curate()

@@ -35,21 +35,16 @@ async def test_generated_write_not_retried_on_5xx():
     assert len(calls) == 1
 
 
-async def test_generated_write_retried_on_429(monkeypatch):
-    import canva_mcp.client as c
-
-    async def nosleep(_):
-        return None
-
-    monkeypatch.setattr(c.asyncio, "sleep", nosleep)
+async def test_generated_write_not_retried_on_429():
     calls = []
 
     def handler(request):
         calls.append(1)
-        return httpx.Response(429 if len(calls) == 1 else 200, json={"id": "f"})
+        return httpx.Response(429, json={"message": "slow down"})
 
-    assert await _gc(handler).request("POST", "/v1/folders", json_body={}) == {"id": "f"}
-    assert len(calls) == 2
+    with pytest.raises(CanvaAPIError) as e:
+        await _gc(handler).request("POST", "/v1/folders", json_body={})
+    assert len(calls) == 1 and e.value.refused is True
 
 
 async def test_generated_client_rejects_non_v1_path():
