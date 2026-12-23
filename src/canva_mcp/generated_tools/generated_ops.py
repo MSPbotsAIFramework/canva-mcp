@@ -1580,3 +1580,73 @@ def _curate() -> None:
 
 
 _curate()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Operations added after curation: the OAuth token exchange and the two binary uploads (file sent as base64)
+# ---------------------------------------------------------------------------------------------------------
+_FORM_OAUTH = "Form fields object: client_id*, client_secret*, token* (the integration's client credentials are sent as HTTP Basic authentication and never returned)"
+OPS.extend([
+    {"name": "canva_exchange_access_token", "method": "POST", "path": "/v1/oauth/token", "cls": "high_risk",
+     "summary": "Returns a password / secret in plain text: the new access token and refresh token. Exchanges an authorization code (with code_verifier), "
+                "a refresh token, or the client credentials of a service app for an access token. Using a refresh token makes Canva "
+                "invalidate the old one, so keep the new refresh_token from the answer; a lost answer cannot be repeated with the same token.",
+     "params": [],
+     "body": {"kind": "form", "req": True, "ct": "application/x-www-form-urlencoded",
+              "desc": "Form fields object: grant_type* (authorization_code | refresh_token | client_credentials), client_id*, client_secret* "
+                      "(sent as HTTP Basic authentication), code and code_verifier (authorization_code), refresh_token (refresh_token), "
+                      "redirect_uri, scope (client_credentials)"},
+     "oid": "exchangeAccessToken"},
+    {"name": "canva_create_asset_upload_job", "method": "POST", "path": "/v1/asset-uploads", "cls": "write",
+     "summary": "Start an asynchronous job that uploads a file to the user's asset library. The file goes in body as base64. Check it with canva_get_asset_upload_job.",
+     "params": [{"py": "asset_upload_metadata", "wire": "Asset-Upload-Metadata", "loc": "header", "req": True, "type": "string", "item": None,
+                 "enum": None, "csv": False,
+                 "desc": 'JSON text {"name_base64": "<the asset name, base64 encoded>"}'}],
+     "body": {"kind": "text", "req": True, "ct": "application/octet-stream",
+              "desc": "The file content, base64 encoded (standard alphabet). Keep files small: the whole file travels inside the tool call."},
+     "oid": "CreateAssetUploadJob"},
+    {"name": "canva_create_design_import_job", "method": "POST", "path": "/v1/imports", "cls": "write",
+     "summary": "Start an asynchronous job that imports a file as a new design. The file goes in body as base64. Check it with canva_get_design_import_job.",
+     "params": [{"py": "import_metadata", "wire": "Import-Metadata", "loc": "header", "req": True, "type": "string", "item": None,
+                 "enum": None, "csv": False,
+                 "desc": 'JSON text {"title_base64": "<the design title, base64 encoded>", "mime_type": "<optional file type>"}'}],
+     "body": {"kind": "text", "req": True, "ct": "application/octet-stream",
+              "desc": "The file content, base64 encoded (standard alphabet). Keep files small: the whole file travels inside the tool call."},
+     "oid": "createDesignImportJob"},
+])
+for _o in OPS:
+    if _o["name"] == "canva_introspect_token":
+        _o["body"]["desc"] = "Form fields object: client_id*, client_secret* (sent as HTTP Basic authentication), token* (the token to check)"
+    if _o["name"] == "canva_revoke_tokens":
+        _o["body"]["desc"] = "Form fields object: client_id*, client_secret* (sent as HTTP Basic authentication), token* (the access or refresh token to revoke)"
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Registrar hooks (see generated.py)
+# ---------------------------------------------------------------------------------------------------------
+# Returns tokens in plain text; the answer of this one tool is built by generated_page.shape and no other tool can carry them.
+SECRET_BODY = {"canva_exchange_access_token", "canva_introspect_token", "canva_revoke_tokens"}
+
+# A POST that only reads keeps the client's read handling (no write-once rules).
+READ_POST_KWARGS = {"read": True}
+
+EFFECTS = {
+    "canva_exchange_access_token": "Issues new credentials; a refresh token is single use, so the old one stops working. Not undoable; revoke the new token with canva_revoke_tokens.",
+    "canva_revoke_tokens": "Revokes the token; this cannot be undone. Revoking a refresh token also revokes its access tokens and the user's consent, so the user must authorize the app again.",
+    "canva_create_asset_upload_job": "Starts a job that adds the file to the user's asset library; delete the asset with canva_delete_asset to undo.",
+    "canva_create_design_import_job": "Starts a job that creates a new design from the file; the design can be deleted in Canva.",
+    "canva_create_print_partner_design": "Creates a new design for the print partner in the user's account; it can be deleted in Canva.",
+    "canva_delete_asset": "Deletes the asset from the user's library: it moves to the Canva trash and can be restored there; designs that already use it keep it.",
+    "canva_delete_folder": "Deletes the folder: content owned by the user moves to the trash and can be restored in Canva; content owned by others moves to their trash.",
+    "canva_update_asset": "Changes the asset name and replaces all of its tags with the ones sent; the old values are not kept.",
+    "canva_update_folder": "Renames the folder; the old name is overwritten.",
+    "canva_move_folder_item": "Moves the item to another folder; move it back to undo.",
+    "canva_update_design_review": "Changes the review state of the design (approve or reject); the reviewer is notified in Canva.",
+    "canva_create_folder": "Creates a new folder; delete it in Canva to undo.",
+    "canva_create_design_e75ab7": "Creates a new design in the user's account; it can be deleted in Canva.",
+    "canva_create_reply": "Posts a visible comment reply; it cannot be edited or deleted through this API.",
+    "canva_create_thread": "Posts a visible comment thread; it cannot be edited or deleted through this API.",
+    "canva_publish_brand_template": "Publishes the design as a brand template that others can use.",
+}
+for _n in (o["name"] for o in OPS if o["cls"] == "write" and o["method"] == "POST" and o["name"].endswith(("_job", "_job_v2"))):
+    EFFECTS.setdefault(_n, "Starts an asynchronous job that creates content in the user's account; the job id is returned, read the result with the matching get tool.")

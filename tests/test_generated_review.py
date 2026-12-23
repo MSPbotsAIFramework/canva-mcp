@@ -46,24 +46,55 @@ def rpc(monkeypatch):
         yield call
 
 
-def test_only_plain_reads_registered_and_default_off(rpc):
+def _served_names():
+    return {o["name"] for o in OPS if o["name"] not in G.EXCLUDED and o["name"] not in G.NEVER_SERVED}
+
+
+def test_all_classes_registered_and_default_off(rpc):
     plain = {t["name"] for t in rpc("tools/list")["tools"]}
     opened = {t["name"]: t for t in rpc("tools/list", headers=OPEN)["tools"]}
-    new = {o["name"] for o in READS}
+    new = _served_names()
     assert not new & plain and new <= set(opened)
     assert all(opened[n]["_meta"][explicit.MARK] is True for n in new)
-    assert not {o["name"] for o in OPS if o["cls"] != "read"} & set(opened)
-    assert G.SERVED == ("read",)
+    assert G.SERVED == ("read", "restricted_read", "write", "high_risk")
+    assert not (G.EXCLUDED.keys() | G.NEVER_SERVED) & set(opened)
+    assert not G.NEVER_SERVED and not G.EXCLUDED
 
 
-@pytest.mark.parametrize("cls", ["write", "high_risk", "restricted_read"])
-def test_other_classes_look_nonexistent(rpc, cls):
-    name = next(o["name"] for o in OPS if o["cls"] == cls)
-    for headers in (None, OPEN):
-        got = rpc("tools/call", {"name": name, "arguments": {}}, headers)
-        ghost = rpc("tools/call", {"name": "canva_no_such_tool", "arguments": {}}, headers)
-        assert got["isError"] and got["content"][0]["text"].replace(name, "X") == ghost["content"][0]["text"].replace("canva_no_such_tool", "X")
+@pytest.mark.parametrize("cls", ["read", "write", "high_risk", "restricted_read"])
+def test_without_the_header_every_class_looks_nonexistent(rpc, cls):
+    name = next(o["name"] for o in OPS if o["cls"] == cls and o["name"] in _served_names())
+    got = rpc("tools/call", {"name": name, "arguments": {}})
+    ghost = rpc("tools/call", {"name": "canva_no_such_tool", "arguments": {}})
+    assert got["isError"] and got["content"][0]["text"].replace(name, "X") == ghost["content"][0]["text"].replace("canva_no_such_tool", "X")
     assert not rpc.sent
+
+
+@pytest.mark.parametrize("name", sorted(set(G.EXCLUDED) & {o["name"] for o in OPS}))
+def test_excluded_ops_unknown_even_with_the_header(rpc, name):
+    got = rpc("tools/call", {"name": name, "arguments": {}}, OPEN)
+    assert got["isError"] and "Unknown tool" in got["content"][0]["text"]
+    assert not rpc.sent
+
+
+def test_deprecated_not_generated_others_are():
+    assert not any(o["path"] == "/v1/comments" and o["method"] == "POST" for o in OPS)  # deprecated createComment
+    for path in ("/v1/oauth/token", "/v1/oauth/introspect", "/v1/oauth/revoke", "/v1/asset-uploads", "/v1/imports"):
+        assert any(o["path"] == path and o["method"] == "POST" for o in OPS), path
+
+
+def test_change_tool_annotations_and_descriptions(rpc):
+    tools = {t["name"]: t for t in rpc("tools/list", headers=OPEN)["tools"]}
+    for o in OPS:
+        if o["name"] not in tools:
+            continue
+        t = tools[o["name"]]
+        if o["cls"] in ("write", "high_risk"):
+            assert t["annotations"]["readOnlyHint"] is False and "[not yet tested with a live account]" in t["description"]
+        if o["method"] == "DELETE":
+            assert t["annotations"]["destructiveHint"] is True and "trash" in t["description"] and "restored" in t["description"]
+        if o["cls"] == "restricted_read":
+            assert "[sensitive data" in t["description"] and "[not yet tested with a live account]" in t["description"]
 
 
 def test_no_tool_has_a_confirm_parameter():
@@ -73,7 +104,7 @@ def test_no_tool_has_a_confirm_parameter():
 
 def test_untested_marker_on_every_description(rpc):
     tools = rpc("tools/list", headers=OPEN)["tools"]
-    new = [t for t in tools if t["name"] in {o["name"] for o in READS}]
+    new = [t for t in tools if t["name"] in _served_names()]
     assert new and all("[not yet tested with a live account]" in t["description"] for t in new)
 
 
@@ -164,7 +195,7 @@ async def test_write_sent_once_429_not_executed_retryable():
 
     err = (await _run_write(h))["error"]
     assert len(calls) == 1 and err["retryable"] is True and err["code"] == "rate_limited"
-    assert "Not executed" in err["message"] and "nothing was changed" in err["message"]
+    assert "Not carried out" in err["message"] and "Nothing was changed" in err["message"]
 
 
 @pytest.mark.parametrize("make", [
@@ -184,7 +215,7 @@ async def test_write_unknown_outcome_not_retryable(make):
 
     err = (await _run_write(h))["error"]
     assert calls == ["api.canva.com"]  # one request, redirect not followed
-    assert err["retryable"] is False and "may have been made" in err["message"] and "Check the record" in err["message"]
+    assert err["retryable"] is False and "may already have been carried out" in err["message"] and "Check" in err["message"]
 
 
 async def test_write_4xx_gives_vendor_reason():
@@ -195,7 +226,7 @@ async def test_write_4xx_gives_vendor_reason():
 async def test_delete_204_is_success_and_empty_200_is_unknown():
     assert await _run_write(lambda req: httpx.Response(204), "canva_delete_asset", {"asset_id": "a1"}) == {"ok": True}
     err = (await _run_write(lambda req: httpx.Response(200), "canva_delete_asset", {"asset_id": "a1"}))["error"]
-    assert "may have been made" in err["message"]
+    assert "may already have been carried out" in err["message"]
 
 
 async def test_read_post_keeps_read_handling():
@@ -206,7 +237,7 @@ async def test_read_post_keeps_read_handling():
         return httpx.Response(429, json={})
 
     err = (await _run_write(h, "canva_get_design_analytics_page_views", {"design_id": "d", "body": {}}))["error"]
-    assert err["retryable"] is True and "Not executed" not in err["message"]
+    assert err["retryable"] is True and "Not carried out" not in err["message"]
 
 
 def test_reads_listed_with_annotations(rpc):

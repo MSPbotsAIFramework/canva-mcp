@@ -99,8 +99,13 @@ def _cuts(node, top=True):
     return main, nested
 
 
+_SECRET_ANSWER = ("access_token", "refresh_token", "token_type", "expires_in", "scope")
+
+
 def shape(op, kw, data):
     """Render like the default; when rows or characters were cut, say how to get the rest."""
+    if op["name"] == "canva_exchange_access_token":  # the one tool that returns tokens, whole and unchanged
+        return json.dumps({k: data[k] for k in _SECRET_ANSWER if isinstance(data, dict) and k in data}, ensure_ascii=False)
     text = render(data)
     try:
         body = json.loads(text)

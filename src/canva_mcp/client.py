@@ -10,6 +10,9 @@ across tenants).
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import re
 import time
 from types import TracebackType
 
@@ -60,7 +63,10 @@ class CanvaClient:
         write=True (spec-generated writes): sent exactly once; the error says whether Canva ran it (outcome)."""
         attempt = 0
         last_exc: CanvaAPIError | None = None
+        basic = kwargs.pop("basic_auth", None)  # (client id, client secret) for the OAuth endpoints, sent instead of the bearer token
         headers = {**(kwargs.pop("headers_extra", None) or {}), **self._headers()}
+        if basic:
+            headers["Authorization"] = "Basic " + base64.b64encode(f"{basic[0]}:{basic[1]}".encode()).decode()
         while True:
             if self._time_left() <= 0:
                 raise last_exc or CanvaAPIError("Canva call exceeded its time budget", status_code=None)
@@ -143,7 +149,7 @@ def _detail(resp: httpx.Response) -> str | None:
         return None
     if not isinstance(body, dict):
         return None
-    parts = [str(body[k]) for k in ("code", "message") if isinstance(body.get(k), (str, int))]
+    parts = [str(body[k]) for k in ("code", "message", "error", "error_description") if isinstance(body.get(k), (str, int))]
     return (": ".join(parts))[:300] or None
 
 
@@ -172,10 +178,22 @@ class GeneratedClient:
         self._factory = factory
 
     async def request(self, method: str, path: str, *, params=None, json_body=None, headers=None,
-                      form_body=None, read=None, **_unused) -> dict:
+                      form_body=None, read=None, content=None, content_type=None, **_unused) -> dict:
         if not path.startswith("/v1/"):
             raise CanvaAPIError("Invalid path", status_code=400)
         kw: dict = {}
+        if path.startswith("/v1/oauth/") and isinstance(form_body, dict):
+            form_body = {k: v for k, v in form_body.items() if v is not None}
+            cid, secret = form_body.pop("client_id", None), form_body.pop("client_secret", None)
+            if not cid or not secret:
+                raise CanvaAPIError("client_id and client_secret are required", status_code=400)
+            kw["basic_auth"] = (str(cid), str(secret))
+        if content is not None:  # binary upload: the tool takes the file as base64
+            try:
+                kw["content"] = base64.b64decode(content, validate=True)
+            except (binascii.Error, ValueError, TypeError):
+                raise CanvaAPIError("The file content is not valid base64", status_code=400) from None
+            headers = {**(headers or {}), "Content-Type": content_type or "application/octet-stream"}
         if params:
             kw["params"] = _clean(params)
         if json_body is not None:
@@ -191,6 +209,9 @@ class GeneratedClient:
                 data = await client.request(method, path[len("/v1"):], retry_unsafe=False, write=write, **kw)
             except CanvaAPIError as exc:
                 detail = getattr(exc, "detail", None)
+                if path.startswith("/v1/oauth/"):  # only the RFC 6749 error code is shown; free text could echo what was sent
+                    first = (detail or "").split(": ")[0]
+                    detail = first if re.fullmatch(r"[a-z_]{3,40}", first) else None
                 if detail and exc.status_code is not None and 400 <= exc.status_code < 500:
                     exc.message = f"{exc.message}: {detail}"
                     exc.args = (exc.message,)

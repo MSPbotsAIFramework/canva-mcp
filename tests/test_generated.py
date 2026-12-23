@@ -96,7 +96,7 @@ def _no_sleep(monkeypatch):
 FACTORY = (lambda: GeneratedClient(lambda: CanvaClient('t', 'https://api.canva.com/rest/v1')))
 EXTRA = []  # auth/token calls a vendor client makes before each request
 EXPECT = (lambda p: '/rest' + p)
-BY = {o["name"]: o for o in OPS}
+BY = {o["name"]: o for o in OPS if o["name"] not in G.EXCLUDED and o["name"] not in G.NEVER_SERVED}
 
 
 def _val(p):
@@ -112,6 +112,10 @@ def _val(p):
 
 def _body(op):
     k = op["body"]["kind"]
+    if op["path"].startswith("/v1/oauth/"):
+        return {"client_id": "cid", "client_secret": "csec", "token": "t1", "grant_type": "refresh_token", "refresh_token": "r1"}
+    if op["body"]["ct"] == "application/octet-stream":
+        return "PHgvPg=="
     return "<x/>" if k == "text" else {"k": "v"}
 
 
@@ -200,12 +204,17 @@ async def test_tool(name):
         elif op["body"]["kind"] == "multipart":
             assert b"multipart/form-data" in req.headers["content-type"].encode() and b'name="k"' in req.content
         elif op["body"]["kind"] == "form":
-            assert dict(httpx.QueryParams(req.content.decode())) == {"k": "v"}
+            sent = dict(httpx.QueryParams(req.content.decode()))
+            assert sent == {k: v for k, v in b.items() if k not in ("client_id", "client_secret")}  # credentials go in the Basic header
+            assert req.headers["authorization"].startswith("Basic ")
+        elif op["body"]["ct"] == "application/octet-stream":
+            assert req.content == b"<x/>" and req.headers["content-type"] == "application/octet-stream"
         else:
             assert req.content == b.encode()
     else:
         assert not req.content
-    assert json.loads(out) == {"a": [1]}  # nulls / empty values trimmed
+    if name != "canva_exchange_access_token":
+        assert json.loads(out) == {"a": [1]}  # nulls / empty values trimmed
 
 
 @pytest.mark.asyncio
@@ -258,7 +267,7 @@ async def test_network_error_returns_envelope(monkeypatch, exc_cls):
 
     monkeypatch.setattr(httpx.AsyncClient, "send", boom)
     seen = set()
-    for op in OPS:
+    for op in BY.values():
         write = op["cls"] in ("write", "high_risk")
         if write in seen or (write is False and op["method"] != "GET" and not False):
             continue
@@ -273,8 +282,8 @@ async def test_network_error_returns_envelope(monkeypatch, exc_cls):
 async def test_registry_complete_and_unique():
     app = _app()
     names = await _names(app)
-    assert len(OPS) == len(BY)
-    assert set(BY) <= set(names)
+    assert len(OPS) == len(BY) + len(G.EXCLUDED.keys() & {o["name"] for o in OPS})
+    assert set(BY) == set(names)
 
 
 def test_slim_caps():

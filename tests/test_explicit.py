@@ -25,7 +25,7 @@ from starlette.testclient import TestClient
 from canva_mcp import __main__ as entry
 from canva_mcp.config import Settings
 from canva_mcp.server import create_app, create_mcp_server
-from canva_mcp.generated_tools import explicit
+from canva_mcp.generated_tools import explicit, generated as G
 from canva_mcp.generated_tools.generated_ops import OPS
 
 OPEN = {explicit.HEADER: "1"}
@@ -84,7 +84,7 @@ def test_listed_only_with_the_header(rpc):
     original = {t.name for t in asyncio.run(create_mcp_server(Settings()).list_tools())}
     assert set(plain) == original  # without the header: exactly the tools there were before
     new = set(opened) - set(plain)
-    assert new == set(_served("read")) and new
+    assert new == {o["name"] for o in OPS if o["name"] not in G.EXCLUDED and o["name"] not in G.NEVER_SERVED} and new
     assert all(opened[n]["_meta"][explicit.MARK] is True for n in new)
     assert {n: opened[n] for n in plain} == plain
     assert set(tools(rpc("tools/list"))) == set(plain)
@@ -104,15 +104,18 @@ def test_a_new_tool_runs_with_the_header(rpc):
     assert len(rpc.sent) == 1
 
 
-@pytest.mark.parametrize("cls", ["write", "high_risk", "restricted_read"])
-def test_the_header_does_not_open_writes_or_restricted_reads(rpc, cls):
-    names = _served(cls)
-    if not names:
-        pytest.skip(f"no {cls} operations in this vendor")
-    assert not set(names) & set(tools(rpc("tools/list", headers=OPEN)))
-    for name in names:
-        assert rpc("tools/call", {"name": name, "arguments": {"confirm": True}}, OPEN)["isError"]
-    assert not rpc.sent
+@pytest.mark.parametrize("cls", ["read", "write", "high_risk", "restricted_read"])
+def test_every_class_needs_the_header_and_runs_with_it(rpc, cls):
+    ops = [o for o in OPS if o["cls"] == cls and o["name"] not in G.EXCLUDED]
+    plain = set(tools(rpc("tools/list")))
+    opened = tools(rpc("tools/list", headers=OPEN))
+    assert ops and not {o["name"] for o in ops} & plain
+    assert {o["name"] for o in ops} <= set(opened)
+    for o in ops:
+        assert opened[o["name"]]["_meta"][explicit.MARK] is True
+        refused = rpc("tools/call", {"name": o["name"], "arguments": _args(o)})
+        assert refused["isError"] and "Unknown tool" in refused["content"][0]["text"]
+    assert not rpc.sent  # nothing went to the vendor
 
 
 def test_production_entry_passes_the_gate(monkeypatch):
