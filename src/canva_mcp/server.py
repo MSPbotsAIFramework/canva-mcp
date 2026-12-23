@@ -55,7 +55,7 @@ def build_client_factory(settings: Settings, transport: httpx.AsyncBaseTransport
 
 
 def create_mcp_server(
-    settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None
+    settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None, check_grant=None
 ) -> FastMCP:
     settings = settings or get_settings()
     mcp = FastMCP(
@@ -72,14 +72,24 @@ def create_mcp_server(
     for module in (users, designs, exports, assets, folders, lookups):
         module.register(mcp, client_factory)
 
+    from canva_mcp.client import GeneratedClient
+    from canva_mcp.generated_tools import generated, generated_page
+
+    def generated_factory():
+        return GeneratedClient(client_factory) if get_access_token() else None
+
+    generated.register(
+        mcp, generated_factory, check_grant=check_grant, guard=generated_page.guard, shape=generated_page.shape
+    )
+
     return mcp
 
 
 def create_app(
-    settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None
+    settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None, check_grant=None
 ) -> Starlette:
     settings = settings or get_settings()
-    mcp = create_mcp_server(settings, transport=transport)
+    mcp = create_mcp_server(settings, transport=transport, check_grant=check_grant)
     mcp_app = mcp.streamable_http_app()
 
     # Mount() does not run a sub-app's lifespan on its own (SOP SS7) -- the

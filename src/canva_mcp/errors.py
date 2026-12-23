@@ -29,6 +29,16 @@ class CanvaAPIError(Exception):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+        # Set for spec-generated writes: "unknown" = it may have run, "refused" = it did not run (429).
+        self.outcome: str | None = None
+        self.detail: str | None = None
+
+
+def _refused(self) -> bool | None:
+    return None if self.outcome is None else self.outcome == "refused"
+
+
+CanvaAPIError.refused = property(_refused)  # read by generated_tools/generated.py
 
 
 def code_for_status(status_code: int | None) -> str:
